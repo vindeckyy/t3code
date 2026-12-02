@@ -1014,6 +1014,7 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
           latestRun,
           providerThreads: projection.providerThreads,
           turnItems: projection.turnItems,
+          subagents: projection.subagents,
           activeProviderThreadId: projection.thread.activeProviderThreadId,
           runs: projection.runs,
         }).length > 0

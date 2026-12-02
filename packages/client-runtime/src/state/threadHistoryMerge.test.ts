@@ -1,7 +1,11 @@
-import type {
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
+import {
+  NodeId,
+  ProviderDriverKind,
+  TurnItemId,
+  type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -728,6 +732,54 @@ describe("threadHistoryMerge", () => {
     expect(
       rolledBackRequestMerged.visibleTurnItems.map((entry) => String(entry.sourceItemId)),
     ).toEqual(["item-5"]);
+
+    const subagentId = NodeId.make("node-delegated-retained");
+    const staleDelegatedItem: Extract<OrchestrationV2TurnItem, { readonly type: "subagent" }> = {
+      id: TurnItemId.make("item-delegated-retained"),
+      threadId: v2ThreadId,
+      runId,
+      nodeId: subagentId,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: "running",
+      title: "Pre-handoff worker",
+      startedAt: NOW,
+      completedAt: null,
+      updatedAt: NOW,
+      type: "subagent",
+      subagentId,
+      origin: "app_owned",
+      driver: ProviderDriverKind.make("codex"),
+      providerInstanceId: "codex" as never,
+      childThreadId: "thread-child-retained" as never,
+      prompt: "Audit changes",
+      progress: "Initial",
+      result: null,
+    };
+    const freshDelegatedItem: Extract<OrchestrationV2TurnItem, { readonly type: "subagent" }> = {
+      ...staleDelegatedItem,
+      progress: "Running tests",
+    };
+    const delegatedMerged = mergeOlderHistoryIntoProjection(
+      { ...coldOpen, turnItems: [freshDelegatedItem, ...coldOpen.turnItems] },
+      [
+        {
+          position: 0,
+          visibility: "local",
+          sourceThreadId: v2ThreadId,
+          sourceItemId: staleDelegatedItem.id,
+          item: staleDelegatedItem,
+        },
+      ],
+    );
+    expect(delegatedMerged.visibleTurnItems.map((entry) => String(entry.sourceItemId))).toEqual([
+      "item-delegated-retained",
+      "item-5",
+    ]);
+    expect(delegatedMerged.visibleTurnItems[0]?.item).toEqual(freshDelegatedItem);
 
     const merged = mergeOlderHistoryIntoProjection(coldOpen, [resultRow]);
     expect(merged.visibleTurnItems.map((entry) => String(entry.sourceItemId))).toEqual([

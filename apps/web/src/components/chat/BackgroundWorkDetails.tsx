@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
+import { resolvePendingBackgroundWorkTask } from "@t3tools/client-runtime/state/thread-execution";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
@@ -56,6 +57,7 @@ export function BackgroundWorkDetails(props: {
   readonly threadId: ThreadId;
   readonly tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>;
   readonly turnItems: ThreadStructure["turnItems"];
+  readonly subagents?: ThreadStructure["subagents"] | undefined;
   readonly onOpenThread: (threadId: ThreadId) => void;
 }) {
   const gt = useGT();
@@ -90,12 +92,12 @@ export function BackgroundWorkDetails(props: {
         <DialogPanel>
           <div className="space-y-5">
             {props.tasks.map((task) => {
-              const item = props.turnItems.findLast((candidate) =>
-                task.itemId === undefined
-                  ? (candidate.nativeItemRef?.nativeId || candidate.id) ===
-                    (task.nativeItemId ?? task.taskId)
-                  : candidate.id === task.itemId,
+              const resolved = resolvePendingBackgroundWorkTask(
+                task,
+                props.turnItems,
+                props.subagents,
               );
+              const { item, remoteChild } = resolved;
               const command =
                 task.command ?? (item?.type === "command_execution" ? item.input : undefined);
               const description = task.description?.trim();
@@ -107,10 +109,9 @@ export function BackgroundWorkDetails(props: {
                     : kindLabel(task.kind);
               const itemId =
                 task.itemId ?? (item?.type === "command_execution" ? item.id : undefined);
-              const childThreadId = task.kind === "subagent" ? task.childThreadId : undefined;
-              const remoteChild =
-                task.kind === "subagent" && item?.type === "subagent"
-                  ? item.remoteChild
+              const childThreadId =
+                task.kind === "subagent"
+                  ? (task.childThreadId ?? resolved.subagent?.childThreadId ?? undefined)
                   : undefined;
               return (
                 <section key={task.taskId} className="space-y-2 text-sm">

@@ -6406,6 +6406,151 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       });
       const answered = yield* projectionStore.getThreadSnapshotWindow(threadId, { rowLimit: 76 });
       assert.strictEqual(questionRows(answered), 0);
+
+      const delegatedNodeId = NodeId.make("node:open-question-window:delegated");
+      const delegatedItemId = TurnItemId.make("turn-item:open-question-window:delegated");
+      const delegatedChildId = ThreadId.make("thread:open-question-window:delegated-child");
+      const preRunId = RunId.make("run:open-question-window:pre");
+      yield* projectionStore.apply({
+        id: EventId.make("event:open-question-window:pre-run"),
+        type: "run.created",
+        threadId,
+        runId: preRunId,
+        occurredAt: now,
+        payload: {
+          id: preRunId,
+          threadId,
+          ordinal: 1,
+          providerInstanceId,
+          modelSelection,
+          providerThreadId: null,
+          userMessageId: MessageId.make("msg:open-question-window:pre"),
+          rootNodeId: NodeId.make("node:open-question-window:pre-root"),
+          activeAttemptId: null,
+          status: "failed",
+          requestedAt: now,
+          startedAt: now,
+          completedAt: now,
+          checkpointId: null,
+          contextHandoffId: null,
+        },
+      });
+      const delegatedSubagent = {
+        id: delegatedNodeId,
+        threadId,
+        runId: preRunId,
+        parentNodeId: NodeId.make("node:open-question-window:pre-root"),
+        origin: "app_owned" as const,
+        createdBy: "agent" as const,
+        driver,
+        providerInstanceId,
+        providerThreadId: null,
+        childThreadId: delegatedChildId,
+        nativeTaskRef: null,
+        prompt: "Pre-handoff delegated task",
+        title: "Pre-handoff worker",
+        model: null,
+        status: "running" as const,
+        result: null,
+        startedAt: now,
+        completedAt: null,
+        updatedAt: now,
+      };
+      yield* projectionStore.apply({
+        id: EventId.make("event:open-question-window:delegated-subagent"),
+        type: "subagent.updated",
+        threadId,
+        runId: preRunId,
+        nodeId: delegatedNodeId,
+        occurredAt: now,
+        payload: delegatedSubagent,
+      });
+      yield* projectionStore.apply({
+        id: EventId.make("event:open-question-window:delegated-item"),
+        type: "turn-item.updated",
+        threadId,
+        runId: preRunId,
+        nodeId: delegatedNodeId,
+        occurredAt: now,
+        payload: {
+          id: delegatedItemId,
+          type: "subagent",
+          threadId,
+          runId: preRunId,
+          nodeId: delegatedNodeId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 6,
+          status: "running",
+          title: "Pre-handoff worker",
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+          subagentId: delegatedNodeId,
+          origin: "app_owned",
+          driver,
+          providerInstanceId,
+          childThreadId: delegatedChildId,
+          prompt: "Pre-handoff delegated task",
+          result: null,
+        },
+      });
+      const delegatedRows = (snapshot: {
+        readonly projection: { readonly turnItems: ReadonlyArray<{ readonly id: string }> };
+      }) => snapshot.projection.turnItems.filter((item) => item.id === delegatedItemId).length;
+      const activeTrace = traceSqlStatements();
+      const withActiveDelegated = yield* projectionStore
+        .getThreadSnapshotWindow(threadId, { rowLimit: 76 })
+        .pipe(Effect.withTracer(activeTrace.tracer));
+      assert.strictEqual(delegatedRows(withActiveDelegated), 1);
+      assert.isFalse(
+        withActiveDelegated.projection.visibleTurnItems.some(
+          (row) => row.sourceItemId === delegatedItemId,
+        ),
+      );
+      const boundedDelegated = buildBoundedThreadProjection({
+        policy: { ...THREAD_HISTORY_PAGE_POLICY, maxUserTurns: undefined, maxItems: 50 },
+        projection: withActiveDelegated.projection,
+        snapshotSequence: withActiveDelegated.snapshotSequence,
+      });
+      assert.strictEqual(delegatedRows(boundedDelegated), 1);
+      assert.isFalse(
+        boundedDelegated.projection.visibleTurnItems.some(
+          (row) => row.sourceItemId === delegatedItemId,
+        ),
+      );
+      assert.deepEqual(
+        ProjectionStore.threadShellFromProjection({
+          ...withActiveDelegated.projection,
+          turnItems: [],
+        }).pendingBackgroundTasks,
+        [
+          {
+            taskId: delegatedNodeId,
+            description: "Pre-handoff worker",
+            kind: "subagent",
+            childThreadId: delegatedChildId,
+          },
+        ],
+      );
+
+      yield* projectionStore.apply({
+        id: EventId.make("event:open-question-window:delegated-settled"),
+        type: "subagent.updated",
+        threadId,
+        runId: preRunId,
+        nodeId: delegatedNodeId,
+        occurredAt: now,
+        payload: { ...delegatedSubagent, status: "completed", completedAt: now },
+      });
+      const settledTrace = traceSqlStatements();
+      const withSettledDelegated = yield* projectionStore
+        .getThreadSnapshotWindow(threadId, { rowLimit: 76 })
+        .pipe(Effect.withTracer(settledTrace.tracer));
+      assert.strictEqual(delegatedRows(withSettledDelegated), 0);
+      assert.isBelow(settledTrace.statements.length, activeTrace.statements.length);
     }),
   );
 

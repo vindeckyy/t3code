@@ -1,4 +1,5 @@
 import {
+  EnvironmentId,
   TurnItemId,
   NodeId,
   MessageId,
@@ -42,6 +43,7 @@ import {
   presentProviderGoal,
   presentRunStop,
   readSelectedEffortValue,
+  resolvePendingBackgroundWorkTask,
   threadRuntimeHasInterruptibleRun,
 } from "./threadExecution.ts";
 
@@ -1047,5 +1049,90 @@ describe("presentPendingBackgroundWork", () => {
       },
     ]);
     expect(presentation?.items[0]?.label).toBe("mv a.ts b.ts\ncat > b.ts <<'EOF'\nexport {};\nEOF");
+  });
+
+  it("resolves subagent details from subagents when its turn item is missing or older", () => {
+    const startedAt = DateTime.makeUnsafe("2026-07-28T09:50:00.000Z");
+    const fresherAt = DateTime.makeUnsafe("2026-07-28T10:05:00.000Z");
+    const subagentId = NodeId.make("node-remote-delegated");
+    const remoteChild = {
+      environmentId: EnvironmentId.make("linked-env"),
+      threadId: ThreadId.make("remote-child"),
+      label: "Linked",
+    };
+    const subagent = {
+      id: subagentId,
+      threadId: v2Projection.thread.id,
+      runId: RunId.make("run-pre"),
+      parentNodeId: NodeId.make("node-root"),
+      origin: "app_owned" as const,
+      createdBy: "agent" as const,
+      driver: ProviderDriverKind.make("claudeAgent"),
+      providerInstanceId: ProviderInstanceId.make("claude"),
+      providerThreadId: null,
+      childThreadId: null,
+      remoteChild,
+      nativeTaskRef: null,
+      prompt: "Run remote audit",
+      title: "Remote audit",
+      model: null,
+      status: "running" as const,
+      progress: "Inspecting diff",
+      result: null,
+      startedAt,
+      completedAt: null,
+      updatedAt: fresherAt,
+    };
+
+    const fromSubagentOnly = resolvePendingBackgroundWorkTask(
+      { taskId: subagentId, kind: "subagent" },
+      [],
+      [subagent],
+    );
+    expect(fromSubagentOnly).toEqual({
+      item: undefined,
+      subagent,
+      remoteChild,
+      progress: "Inspecting diff",
+      startedAt,
+      updatedAt: fresherAt,
+    });
+
+    const olderItem = {
+      id: TurnItemId.make("item-remote-delegated"),
+      threadId: v2Projection.thread.id,
+      runId: RunId.make("run-pre"),
+      nodeId: subagentId,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: "running" as const,
+      title: "Remote audit",
+      startedAt,
+      completedAt: null,
+      updatedAt: now,
+      type: "subagent" as const,
+      subagentId,
+      origin: "app_owned" as const,
+      driver: ProviderDriverKind.make("claudeAgent"),
+      providerInstanceId: ProviderInstanceId.make("claude"),
+      childThreadId: null,
+      prompt: "Run remote audit",
+      progress: "Starting",
+      result: null,
+    };
+    const withOlderItem = resolvePendingBackgroundWorkTask(
+      { taskId: olderItem.id, kind: "subagent" },
+      [olderItem],
+      [subagent],
+    );
+    expect(withOlderItem.item).toBe(olderItem);
+    expect(withOlderItem.subagent).toBe(subagent);
+    expect(withOlderItem.remoteChild).toEqual(remoteChild);
+    expect(withOlderItem.progress).toBe("Inspecting diff");
+    expect(withOlderItem.startedAt).toBe(startedAt);
+    expect(withOlderItem.updatedAt).toBe(fresherAt);
   });
 });
