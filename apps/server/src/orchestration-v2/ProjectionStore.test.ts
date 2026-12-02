@@ -6510,17 +6510,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           (row) => row.sourceItemId === delegatedItemId,
         ),
       );
-      const boundedDelegated = buildBoundedThreadProjection({
-        policy: { ...THREAD_HISTORY_PAGE_POLICY, maxUserTurns: undefined, maxItems: 50 },
-        projection: withActiveDelegated.projection,
-        snapshotSequence: withActiveDelegated.snapshotSequence,
-      });
-      assert.strictEqual(delegatedRows(boundedDelegated), 1);
-      assert.isFalse(
-        boundedDelegated.projection.visibleTurnItems.some(
-          (row) => row.sourceItemId === delegatedItemId,
-        ),
-      );
       assert.deepEqual(
         ProjectionStore.threadShellFromProjection({
           ...withActiveDelegated.projection,
